@@ -107,7 +107,7 @@
               "content": {
                 "tab": "active",
                 "pane": {
-                  "gap": 8,
+                  "gap": 4,
                   "radius": 8,
                   "background": "background",
                   "lone": true,
