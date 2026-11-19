@@ -28,7 +28,7 @@ export default class NookFooter extends View {
       .cursor_pointer().tooltip(label).on_click(action)
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
 
-    return h_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border)
+    return h_flex().size_full().border_t(1).border_color(t.border)
       .px(compact ? 2 : 8).gap(compact ? 1 : 4).items_center()
       .child(button("settings", "settings", "Settings", () => run("app.settings"))
         .when(Boolean(updates().app.ready), el => el.child(div().absolute().top(3).right(3).size(6).rounded_full().bg(t.accent))))

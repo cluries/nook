@@ -25,7 +25,7 @@ export default class WorkspaceChrome extends View {
     const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
       .map(value => String(value).padStart(2, "0")).join(":");
     const needs = agents().filter(a => a.status === "blocked").length;
-    return h_flex().size_full().bg(t.chrome).pl(14).pr(10).gap(8).items_center()
+    return h_flex().size_full().pl(14).pr(10).gap(8).items_center()
       .when(w?.platform === "macos" && !w.fullscreen && !collapsed, el => el.pl(76))
       .when(!collapsed, el => el.child(div().flex_1()).child(h_flex().gap(4).items_center().flex_none().text_size(12).text_color(t.dim)
         .child(svg("mods/workspace-chrome/clock.svg").size(15))

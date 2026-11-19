@@ -25,7 +25,7 @@
       },
       "min": 44,
       "max": 480,
-      "background": "chrome",
+      "background": "#28282866",
       "resizable": false,
       "children": [
         {
@@ -62,7 +62,7 @@
               },
               "min": 90,
               "content": {
-                "mod": "agents"
+                "mod": "nook-agents"
               }
             }
           ]
@@ -109,7 +109,7 @@
                 "pane": {
                   "gap": 4,
                   "radius": 8,
-                  "background": "background",
+                  "background": "#00000000",
                   "lone": true,
                   "border": {
                     "width": 1,
@@ -167,5 +167,6 @@
         }
       ]
     }
-  ]
+  ],
+  "terminal_opacity": 0.25
 }

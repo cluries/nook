@@ -10,6 +10,14 @@ Nook is a personal project for managing Herdr App themes, layouts, and mods.
 
 ## Development and installation
 
+### Whole-window wallpaper
+
+The Nook layout supports a background image across the whole window. Configure it together with opacity in `settings.json`. `wallpaper.image` is a path under the project's `backgrounds/` directory, relative to the project root; set it to `null` to use the theme canvas. `wallpaper.fit` is `cover` (fills the window and may crop) or `contain` (fits the whole image). The directory contains the generated `nook-night-beacon.png` and two downloaded photographs; their sources and license are listed in `backgrounds/README.md`. PNG, JPEG and WebP are supported.
+
+To import an image from elsewhere, run `python3 scripts/wallpaper.py --image /absolute/path/to/image.jpg` (optionally `--fit contain`). The script copies it into `backgrounds/` and updates `settings.json`. `python3 scripts/wallpaper.py --clear` selects the theme canvas. Review `python3 scripts/install.py --dry-run`, then run `python3 scripts/install.py` to apply either manual edits or script changes. The installer copies only the selected wallpaper into Herdr's separate configuration and preserves destination-only files. Previously installed images are not removed.
+
+In `settings.json`, `opacity.terminal`, `sidebar`, `panel` (Files and Changes), `pane_header`, `machine_card`, and `machine_metrics` each accept a number from 0 (transparent) to 1 (opaque). The installer generates the corresponding layout and mod values; changing the literals in installed files will be overwritten on the next installation. Selected rows, controls, popups and previews can still have opaque backgrounds. The custom `nook-agents` is a snapshot of Herdr's built-in Agents mod; compare it with upstream after Herdr updates. After installing, check `herdr-app status` and `herdr-app shot`, and inspect the sidebar, split terminals and both Files and Changes in the running layout.
+
 The `nook` layout includes an illustrated SVG preview for Settings → Look → Layout. The layout references `layouts/nook.svg`; keep the SVG and `layouts/nook.json` together when installing or updating. After installation, open Settings → Look and check the Nook card.
 
 Herdr App loads its configuration from `~/.config/herdr-app/`, not directly from this project. The two directories currently contain separate files. The installation script copies the project's themes, layouts, and mods without deleting other files in the destination:

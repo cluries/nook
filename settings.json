@@ -1,0 +1,14 @@
+{
+  "wallpaper": {
+    "image": "backgrounds/nook-night-beacon.png",
+    "fit": "cover"
+  },
+  "opacity": {
+    "terminal": 0.45,
+    "sidebar": 0.4,
+    "panel": 0.4,
+    "pane_header": 0.4,
+    "machine_card": 0.8,
+    "machine_metrics": 1
+  }
+}

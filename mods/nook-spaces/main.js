@@ -308,10 +308,10 @@ export default class Spaces extends View {
     }
     return h_flex().px(4).pb(5).gap(6).items_center()
       .tooltip("CPU temperature · last 5 minutes · 0–120 °C · sampled every 2 seconds")
-      .child(div().flex_1().min_w(0).h(27).rounded(5).bg(t.canvas).border_1().border_color(t.canvas)
+      .child(div().flex_1().min_w(0).h(27).rounded(5).bg(t.canvas + "99" /* nook-opacity:machine_metrics */).border_1().border_color(t.canvas)
         .when(points.length > 1, el => el.child(globalThis.window.paint_path(path.build(), t.ansi3).size_full())))
       .child(h_flex().w(60).h(27).px(6).flex_none().items_center().justify_end()
-        .rounded(5).bg(t.canvas).border_1().border_color(t.canvas).text_size(10).text_color(t.foreground)
+        .rounded(5).bg(t.canvas + "99" /* nook-opacity:machine_metrics */).border_1().border_color(t.canvas).text_size(10).text_color(t.foreground)
         .child(metric.temperature ? `${metric.temperature} °C` : "Unavailable"));
   }
 
@@ -654,7 +654,7 @@ export default class Spaces extends View {
       const stored = available ? this.metrics[m ?? ""] : null;
       const metric = stored?.starting ? undefined : stored;
       const status = metric === undefined ? "Loading metrics…" : "Metrics unavailable";
-      const tile = (label, value, color) => h_flex().when(label === "CPU", el => el.w(76).flex_none()).when(label !== "CPU", el => el.flex_1()).min_w(0).h(27).px(8).gap(5).items_center().rounded(5).bg(t.canvas).border_1().border_color(t.canvas)
+      const tile = (label, value, color) => h_flex().when(label === "CPU", el => el.w(76).flex_none()).when(label !== "CPU", el => el.flex_1()).min_w(0).h(27).px(8).gap(5).items_center().rounded(5).bg(t.canvas + "99" /* nook-opacity:machine_metrics */).border_1().border_color(t.canvas)
         .child(div().size(5).flex_none().rounded(3).bg(color))
         .child(div().flex_none().text_size(10).text_color(t.dim).child(label))
         .child(div().flex_1().min_w(0).text_size(10).text_color(t.foreground).truncate().child(value));
@@ -665,7 +665,7 @@ export default class Spaces extends View {
         .when(!metric, el => el.child(div().px(4).text_size(10).text_color(t.dim).child(status)));
       const items = [cell(head), ...(!collapsed && !folded ? [metricsRow, ...(metric?.mac ? [this.temperatureRow(m ?? "", metric, t)] : [])] : []), ...(!collapsed && rebuilt || folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       if (collapsed) return items;
-      return [v_flex().id(`machine-card-${m ?? "local"}`).flex_none().min_w(0).p(4).rounded(8).bg(t.chrome).border_1().border_color(t.border)
+      return [v_flex().id(`machine-card-${m ?? "local"}`).flex_none().min_w(0).p(4).rounded(8).bg(t.chrome + "66" /* nook-opacity:machine_card */).border_1().border_color(t.border)
         .when(Boolean(m), el => el.mt(8)).children(items)];
     });
   }
@@ -813,7 +813,7 @@ export default class Spaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+    return v_flex().size_full().min_h(0).text_size(13)
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(this.grouped(t, collapsed, sp)));
