@@ -69,6 +69,11 @@ Darwin)
     [ ! -d "$directory" ] || touch "$directory/stop"
     exit 0
   fi
+  # A poll can race supervisor cleanup, leaving an incomplete state directory.
+  if [ -d "$directory" ] && [ ! -f "$directory/born" ]; then
+    rm -f "$directory/lease" "$directory/stop" "$directory/log"
+    rmdir "$directory" 2>/dev/null || exit 1
+  fi
   if [ ! -d "$directory" ]; then
     binary=$(command -v macmon) || binary=
     [ -n "$binary" ] || { [ ! -x /opt/homebrew/bin/macmon ] || binary=/opt/homebrew/bin/macmon; }
@@ -98,7 +103,7 @@ Darwin)
     ' nook-macmon "$directory" "$binary" "$2" </dev/null >/dev/null 2>&1 &
     exit 0
   fi
-  touch "$directory/lease" || exit 1
+  touch -c "$directory/lease" || exit 1
   curl --silent --show-error --fail --max-time 1 "http://127.0.0.1:$2/json" || {
     born=$(stat -f %m "$directory/born") || exit 1
     now=$(date +%s)

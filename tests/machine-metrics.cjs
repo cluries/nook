@@ -131,6 +131,8 @@ async function live() {
     { encoding: 'utf8', env: { ...process.env, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, timeout: 5000 });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   try {
+    fs.mkdirSync(directory);
+    fs.writeFileSync(`${directory}/lease`, '');
     assert.equal(call('read'), '');
     await delay(3500);
     const first = parse(call('read'));
