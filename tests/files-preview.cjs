@@ -15,13 +15,14 @@ const COLORS = {
 };
 
 function harness(options = {}) {
-  const calls = { exec: [], read: [], images: [], editors: [], markdowns: [], notifies: 0 };
+  const calls = { exec: [], read: [], images: [], editors: [], editorSizes: [], markdowns: [], notifies: 0 };
   const tasks = [];
   const state = {
     image: options.image ?? { path: 'data/nook-files-originals/x.svg', width: 320, height: 200 },
     text: options.text ?? '<svg viewBox="0 0 320 200"><rect/></svg>',
     failImage: options.failImage ?? false,
     platform: options.platform ?? 'macos',
+    fontSize: 12,
     storage: options.storage ?? {},
   };
   const cx = {
@@ -32,10 +33,11 @@ function harness(options = {}) {
     write_to_clipboard() {},
     stop_propagation() {},
   };
-  const element = () => {
+  const element = (onSize) => {
     let el;
     el = new Proxy({}, { get: (_target, method) => (...args) => {
       if (method === 'when' && args[0]) args[1](el);
+      if (method === 'text_size') onSize?.(args[0]);
       return el;
     } });
     return el;
@@ -43,7 +45,7 @@ function harness(options = {}) {
   const context = {
     View: class {}, div: element, svg: element, image: path => { calls.images.push(path); return element(); },
     h_flex: element, v_flex: element, v_resizable: element, resizable_panel: element,
-    Editor: { new: state => { calls.editors.push(state); return element(); } },
+    Editor: { new: state => { calls.editors.push(state); return element(size => calls.editorSizes.push(size)); } },
     EditorState: { new: config => { calls.editorConfigs ??= []; calls.editorConfigs.push(config); return { release() {} }; } },
     TextView: { markdown: (id, value) => { calls.markdowns.push({ id, value }); return element(); } },
     InputState: { new: () => ({ on() {}, value: () => '', set_value() {} }) },
@@ -65,7 +67,7 @@ function harness(options = {}) {
     readTextFile: async path => { calls.read.push(path); return state.text; },
     watchFolder: async () => {},
     theme: () => COLORS,
-    settings: () => ({ font_family: 'Test', font_size: 12, dark: true }),
+    settings: () => ({ font_family: 'Test', font_size: state.fontSize, dark: true }),
     window: () => ({ platform: state.platform }),
     openOverlay() {}, appHome: () => '/app', run() {}, notify() {},
     ICONS: { light: {}, fileNames: {}, folderNames: {}, fileExtensions: {}, folder: 'folder', file: 'file' },
@@ -116,6 +118,11 @@ function harness(options = {}) {
   svg.view.render(svg.cx);
   assert.equal(svg.calls.images.length, 0);
   assert.equal(svg.calls.editors.length, 1);
+  assert.equal(svg.calls.editorSizes.at(-1), 12);
+  svg.state.fontSize = 18;
+  svg.view.render(svg.cx);
+  assert.equal(svg.calls.editorSizes.at(-1), 18, 'an open preview follows the current terminal font size');
+  assert.equal(svg.calls.editorConfigs.length, 1, 'changing the size keeps the existing editor state');
 
   // A failed SVG image falls back to its source without an image error.
   const broken = harness({ failImage: true });
