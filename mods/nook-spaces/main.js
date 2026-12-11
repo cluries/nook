@@ -152,20 +152,6 @@ export function parseMetrics(stdout, previous = null) {
   return null;
 }
 
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-// Herdr ships these Lucide glyphs. Hash the ID so the choice stays stable.
-const SPACE_ICONS = ["folder", "terminal", "layers", "monitor", "files", "git-branch", "server", "file-text"];
-function spaceIcon(id) {
-  const selected = (shared("nook.spaces.icons") ?? {})[id];
-  if (typeof selected === "string" && /^(?:mods\/workspace-chrome|icons)\/[a-zA-Z0-9_-]+\.svg$/.test(selected)) return selected;
-  if (SPACE_ICONS.includes(selected)) return `mods/workspace-chrome/${selected}.svg`;
-  let hash = 2166136261;
-  for (const c of id) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
-  return `mods/workspace-chrome/${SPACE_ICONS[(hash >>> 0) % SPACE_ICONS.length]}.svg`;
-}
-
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
@@ -588,8 +574,6 @@ export default class Spaces extends View {
       places, machineLayouts, agentCounts,
       fromIndex: this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed),
       pins: shared("nook.spaces.pinned") ?? {},
-      icons: shared("nook.spaces.icons") ?? {},
-      colors: shared("space.colors") ?? {},
     };
     const rows = this.ordered(sp, places, liveMachines);
     const pins = snapshot.pins;
@@ -700,12 +684,7 @@ export default class Spaces extends View {
   row({ w, i, g, tree }, t, snapshot) {
     const on = w.active;
     const pinned = Boolean(snapshot.pins[w.id]);
-    const chosenIcon = snapshot.icons[w.id];
-    const customIcon = SPACE_ICONS.includes(chosenIcon) || (typeof chosenIcon === "string" && /^(?:mods\/workspace-chrome|icons)\/[a-zA-Z0-9_-]+\.svg$/.test(chosenIcon));
     const fromIndex = snapshot.fromIndex;
-    const colors = snapshot.colors;
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     const { folder, key } = snapshot.places.get(w.id);
     const uncertain = this.unsure.has(key) || !(key in this.git) || (w.machine && snapshot.machineLayouts.get(w.machine) !== "ready");
     const details = [];
@@ -723,7 +702,9 @@ export default class Spaces extends View {
       .relative()
       .id(`space-${w.id}`)
       .px(6)
-      .h(40)
+      .h(38)
+      .mt(1)
+      .mb(1)
       .flex_none()
       .justify_center()
       .rounded(8)
@@ -762,9 +743,7 @@ export default class Spaces extends View {
       })
       .on_mouse_down("right", () => this.menu(w))
       .child(h_flex().gap(7).items_center().min_w(0)
-        .when(Boolean(tree) && !customIcon, el => el.pl(18).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
-        .when(Boolean(tree) && customIcon, el => el.pl(18).child(svg(spaceIcon(w.id)).size(13).text_color(fill)))
-        .when(!tree, el => el.child(h_flex().size(18).flex_none().items_center().justify_center().child(svg(spaceIcon(w.id)).size(16).text_color(fill))))
+        .when(Boolean(tree), el => el.pl(18))
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().items_center().gap(5).min_w(0)
             .child(div().min_w(0).truncate().text_color(t.foreground).child(w.name))
@@ -776,12 +755,12 @@ export default class Spaces extends View {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.togglePin(w.id, cx); })
           .child(svg("mods/workspace-chrome/pin.svg").size(12))))
-        .child(div().id(`editor-${w.id}`).size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .when(this.hoveredSpace === w.id, el => el.child(div().id(`editor-${w.id}`).size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .tooltip(folder ? "Open in editor" : "No current folder")
           .hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); if (folder) openOverlay({ mod: "nook-editor", kind: "popup", width: 260, height: 220, props: { folder, machine: w.machine ?? null } }); })
-          .child(svg("mods/nook-spaces/package-pen.svg").size(13))));
+          .child(svg("mods/nook-spaces/package-pen.svg").size(13)))));
   }
 
   compact({ w, i }, t) {
