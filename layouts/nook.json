@@ -112,11 +112,11 @@
                   "background": "#00000000",
                   "lone": true,
                   "border": {
-                    "width": 1,
+                    "width": 0.5,
                     "color": "background"
                   },
                   "focus": {
-                    "width": 1,
+                    "width": 0.5,
                     "color": "surface"
                   },
                   "header": {
