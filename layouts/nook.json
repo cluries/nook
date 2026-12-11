@@ -98,8 +98,8 @@
         {
           "id": "work-body",
           "type": "row",
-          "padding": 8,
-          "gap": 8,
+          "padding": 0,
+          "gap": 0,
           "children": [
             {
               "id": "main",
@@ -107,8 +107,8 @@
               "content": {
                 "tab": "active",
                 "pane": {
-                  "gap": 4,
-                  "radius": 8,
+                  "gap": 0,
+                  "radius": 0,
                   "background": "#00000000",
                   "lone": true,
                   "border": {

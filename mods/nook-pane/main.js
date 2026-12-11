@@ -54,7 +54,6 @@ export default class Pane extends View {
       .px(10)
       .gap(8)
       .items_center()
-      .rounded_t(6)
       .overflow_hidden()
       .bg(t.background + "66" /* nook-opacity:pane_header */)
       .text_size(12)
