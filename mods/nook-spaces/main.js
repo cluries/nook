@@ -670,7 +670,7 @@ export default class Spaces extends View {
         .when(!metric, el => el.child(div().px(4).text_size(10).text_color(t.dim).child(status)));
       const items = [cell(head), ...(!collapsed && !folded ? [metricsRow, ...(metric?.mac ? [this.temperatureRow(m ?? "", metric, t)] : [])] : []), ...(!collapsed && rebuilt || folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       if (collapsed) return items;
-      return [v_flex().id(`machine-card-${m ?? "local"}`).flex_none().min_w(0).p(4).rounded(8).bg(t.chrome + "66" /* nook-opacity:machine_card */).border_1().border_color(t.border)
+      return [v_flex().id(`machine-card-${m ?? "local"}`).flex_none().min_w(0).p(4).rounded(8).bg(t.chrome + "66" /* nook-opacity:machine_card */)
         .when(Boolean(m), el => el.mt(8)).children(items)];
     });
   }

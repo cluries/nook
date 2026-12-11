@@ -386,7 +386,7 @@ export default class Files extends View {
             .when(mark === "?", dot => dot.border_1().border_color(markColor))
             .when(mark !== "?", dot => dot.bg(markColor))
             .tooltip(entry.dir ? `Contains changes: ${markLabel}` : markLabel))))
-        .when(!entry.dir && this.hoveredFile === path, el => el.child(h_flex().id(`insert-path-${path}`).size(20).flex_none().items_center().justify_center().rounded(4)
+        .when(this.hoveredFile === path, el => el.child(h_flex().id(`insert-path-${path}`).size(20).flex_none().items_center().justify_center().rounded(4)
           .cursor_pointer().hover(s => s.bg(t.raised)).tooltip("Insert relative path")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.insertPath(path, cx); }).child(svg("mods/nook-files-menu/insert-path.svg").size(14).text_color(t.muted))));

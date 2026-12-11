@@ -5,7 +5,7 @@
   "titlebar": "none",
   "traffic_lights": [
     12,
-    16
+    8
   ],
   "background": "canvas",
   "terminal_padding": [
@@ -32,7 +32,7 @@
           "id": "brand",
           "type": "block",
           "size": {
-            "px": 46
+            "px": 32
           },
           "window_drag": true,
           "content": {
@@ -88,7 +88,7 @@
           "id": "tabs",
           "type": "block",
           "size": {
-            "px": 42
+            "px": 32
           },
           "window_drag": true,
           "content": {
