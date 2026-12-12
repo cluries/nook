@@ -27,7 +27,7 @@ python3 scripts/install.py --dry-run
 python3 scripts/install.py
 ```
 
-Gruvbox Dark uses subdued border and input colors for panel separators and controls. Its selected color matches the active tab surface across Spaces, Agents, Files, and other selection highlights. Spaces machine cards use a warm `#302D2B` background and have no outer border. After updating the theme, validate its JSON, review the installation dry run, install it, and check `herdr-app status` and `herdr-app shot` in the running layout.
+Gruvbox Dark uses subdued border and input colors for panel separators and controls. Its selected color is used for the active tab surface across Spaces, Agents, Files, and other selection highlights; expanded Spaces rows soften it with transparency and use a lighter tint on hover. Spaces machine cards use a warm `#302D2B` background, extra bottom padding and no outer border. Space details and pinned icons use muted colors. After updating the theme, validate its JSON, review the installation dry run, install it, and check `herdr-app status` and `herdr-app shot` in the running layout.
 
 Project files replace corresponding destination files when their contents differ; files that exist only in the destination are preserved. Use the dry run to review the files that will be installed. The script refuses to replace a destination symlink or other non-regular file. `--force` remains accepted for compatibility but is no longer needed. By default, the script uses `HERDR_APP_HOME` if set, or `~/.config/herdr-app` otherwise. Use `--home <directory>` to specify a destination. After installing a theme, select it in Herdr's theme picker.
 
@@ -40,6 +40,15 @@ Files and Changes have 8 px rounded corners and no outer border. The work area h
 ## Automatic tab names
 
 Each terminal pane's top bar has no bottom border and shows its current Git branch when Herdr reports one, alongside the title, folder, status and pane controls. The title uses the pane's custom name when set. The branch follows that pane's current folder and displays its full name on one line without a fixed width cap or ellipsis. After updating, review the installation dry run, install the changes, run `herdr-app check mods/nook-pane`, and check `herdr-app status`. In the `nook` layout, verify pane renaming, branches in different split panes, a non-repository folder, branch changes, and the existing split, zoom and close controls. The custom header is a snapshot of Herdr's built-in `pane` mod; compare it with upstream when updating Herdr.
+
+The pane header shows context usage as `Context 38% · 76,000 tokens` when the agent supplies a reading. Hover to see the reported window size. Install or update the collector on each machine that runs the agents:
+
+```sh
+python3 scripts/pane-context.py --dry-run all
+python3 scripts/pane-context.py --install all
+```
+
+Use `codex`, `claude-code`, or `antigravity` in place of `all` to configure a single CLI. The installer adds Codex hooks and wraps existing Claude Code and Antigravity status-line commands. Start a new CLI process in a Herdr terminal after installation. If Codex prompts for hook trust, review the new Nook hooks in `/hooks`. After a response, verify the percentage and count in the pane header. Repeat in two splits opened in the same folder and on a remote machine if used. Codex refreshes on session start, turn completion and compaction; the other CLIs refresh when they invoke their status-line commands. A session without a reading leaves the indicator hidden.
 
 The sidebar footer displays Settings and Add machine as icon-only buttons on one row, including when the sidebar is collapsed. Hover for their labels; the Settings icon retains the update indicator. After updating, review the installation dry run, install the files, run `herdr-app check ~/.config/herdr-app/mods/nook-footer`, and check both buttons and the collapsed sidebar in the `nook` layout.
 

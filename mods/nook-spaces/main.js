@@ -654,7 +654,7 @@ export default class Spaces extends View {
         .when(!metric, el => el.child(div().px(4).text_size(10).text_color(t.dim).child(status)));
       const items = [cell(head), ...(!collapsed && !folded ? [metricsRow, ...(metric?.mac ? [this.temperatureRow(m ?? "", metric, t)] : [])] : []), ...(!collapsed && rebuilt || folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       if (collapsed) return items;
-      return [v_flex().id(`machine-card-${m ?? "local"}`).flex_none().min_w(0).p(4).rounded(8).bg("#302D2B" + "66" /* nook-opacity:machine_card */)
+      return [v_flex().id(`machine-card-${m ?? "local"}`).flex_none().min_w(0).p(4).pb(8).rounded(8).bg("#302D2B" + "66" /* nook-opacity:machine_card */)
         .when(Boolean(m), el => el.mt(8)).children(items)];
     });
   }
@@ -708,8 +708,8 @@ export default class Spaces extends View {
       .flex_none()
       .justify_center()
       .rounded(8)
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(on, (el) => el.bg(t.selected + "cc"))
+      .when(!on, (el) => el.hover((s) => s.bg(t.selected + "73")))
       .on_hover((hovered, cx) => { this.hoveredSpace = hovered ? w.id : (this.hoveredSpace === w.id ? null : this.hoveredSpace); cx.notify(); })
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
@@ -748,8 +748,8 @@ export default class Spaces extends View {
           .child(h_flex().items_center().gap(5).min_w(0)
             .child(div().min_w(0).truncate().text_color(t.foreground).child(w.name))
             .when(Boolean(status), el => el.child(div().flex_none().text_size(10).text_color(t[w.status]).child(`${status}${count > 1 ? ` ${count}` : ""}`))))
-          .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(details.join(" · ") || " ")))
-        .when(pinned || this.hoveredSpace === w.id, el => el.child(div().id(`pin-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5).text_color(pinned ? t.accent : t.dim)
+          .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim + "dd").child(details.join(" · ") || " ")))
+        .when(pinned || this.hoveredSpace === w.id, el => el.child(div().id(`pin-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5).text_color(pinned ? t.ansi3 : t.dim)
           .tooltip(pinned ? "Unpin space" : "Pin space")
           .hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

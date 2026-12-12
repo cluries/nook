@@ -6,7 +6,28 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home } from "herdr";
+import { panes, props, run, theme, home, terminals } from "herdr";
+
+function formatTokens(tokens) {
+  return String(tokens).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function contextUsage(p) {
+  const app = p.app === "claude" ? "claude-code" : p.app;
+  if (!p.terminal || !["codex", "claude-code", "antigravity"].includes(app)) return null;
+  const terminal = terminals().find(terminal => terminal.address === p.terminal);
+  const label = terminal?.labels?.["nook.context"];
+  const match = typeof label === "string" && /^(codex|claude-code|antigravity):([0-9]+):([0-9]+)$/.exec(label);
+  if (!match || match[1] !== app) return null;
+  const used = Number(match[2]);
+  const size = Number(match[3]);
+  if (!Number.isSafeInteger(used) || !Number.isSafeInteger(size) || size < 1) return null;
+  const percent = Math.min(100, Math.round(used / size * 100));
+  return {
+    text: `Context ${percent}% · ${formatTokens(used)} tokens`,
+    detail: `${formatTokens(used)} / ${formatTokens(size)} context tokens`,
+  };
+}
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -48,6 +69,7 @@ export default class Pane extends View {
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;
+    const usage = contextUsage(p);
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
@@ -66,6 +88,8 @@ export default class Pane extends View {
         .tooltip(`Branch: ${p.branch}`)
         .child(svg("mods/workspace-chrome/branch.svg").size(12))
         .child(div().flex_none().whitespace_nowrap().child(p.branch))))
+      .when(Boolean(usage), el => el.child(div().flex_none().whitespace_nowrap()
+        .text_color(t.dim).tooltip(usage.detail).child(usage.text)))
       .child(div().flex_1())
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
