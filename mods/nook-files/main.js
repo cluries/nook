@@ -1,7 +1,7 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, Editor, EditorState, TextView, InputState, Input } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, openOverlay, appHome, run, notify } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, layout, theme, settings, window, openOverlay, appHome, run, notify } from "herdr";
 import ICONS from "./icons.js";
 import { indexFiles, findMatches } from "./search.js";
 import { searchPreview } from "./preview-search.js";
@@ -50,6 +50,17 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
     return scan;
   }
   return null;
+}
+
+function panelShown(node) {
+  if (node?.id === "panel") {
+    const body = node.children?.find(child => child.id === "panel-body");
+    return !node.hidden && !body?.hidden && (!body?.active || body.active === "files");
+  }
+  for (const child of node?.children ?? []) {
+    const shown = panelShown(child);
+    if (shown !== undefined) return shown;
+  }
 }
 
 function location() {
@@ -133,15 +144,28 @@ export default class Files extends View {
       cx.notify();
     });
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {}; this.ignored = new Set();
-    this.refresh(cx);
+    this.refreshIfDue(cx, true);
     cx.timer.every(500, cx => this.refreshIfDue(cx));
   }
 
-  refreshIfDue(cx) {
-    const active = window()?.active !== false, context = this.context;
+  refreshIfDue(cx, rendering = false) {
+    const context = this.context;
+    if (panelShown(layout()) === false) {
+      if (context && !context.paused) {
+        context.paused = true;
+        context.watch?.pending?.cancel();
+        context.watch = null;
+      }
+      return;
+    }
+    if (!context || (rendering && context.key !== key())) return this.refresh(cx);
+    if (context.paused) {
+      context.paused = false;
+      context.catchUp = true;
+    }
+    const active = window()?.active !== false;
     const refocused = active && this.windowActive === false;
     this.windowActive = active;
-    if (!context) return;
     if (refocused && (context.dirtyAt || !context.watch)) context.catchUp = true;
     if (!active || this.loading) return;
     const now = Date.now();
@@ -149,7 +173,7 @@ export default class Files extends View {
   }
 
   watch(root, context, cx) {
-    if (context.on || context.watch?.root === root) return;
+    if (context.paused || context.on || context.watch?.root === root) return;
     context.watch?.pending?.cancel();
     const watch = { root };
     context.watch = watch;
@@ -176,19 +200,20 @@ export default class Files extends View {
   async loadFolder(path, context) {
     const { on, cwd: root } = context;
     const entries = await directory(path ? `${root}/${path}` : root, on);
-    if (!this.current(context) || (path && !this.folders.has(path))) return;
+    if (context.paused || !this.current(context) || (path && !this.folders.has(path))) return;
     const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
     const visible = entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
     this.entries.set(path, visible);
     const paths = visible.map(entry => path ? `${path}/${entry.name}` : entry.name);
     const ignored = await ignoredPaths(paths, batch => exec("sh", ["-c", 'printf "%s\\0" "$@" | git --no-optional-locks check-ignore --stdin -z', "nook-ignore", ...batch], { cwd: root, on }).catch(() => null));
-    if (!this.current(context) || (path && !this.folders.has(path))) return;
+    if (context.paused || !this.current(context) || (path && !this.folders.has(path))) return;
     if (ignored) for (const item of paths) { this.ignored.delete(item); if (ignored.has(item)) this.ignored.add(item); }
     if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
   }
 
   refresh(cx) {
-    const { cwd, on } = location(), next = key();
+    const target = location(), next = JSON.stringify(target);
+    const { cwd, on } = target;
     const visiting = next !== this.context?.key;
     if (visiting) {
       if (this.context) {
@@ -229,19 +254,20 @@ export default class Files extends View {
         this.watch(cwd, context, cx);
         const dirtyAtListing = context.dirtyAt;
         for (const path of ["", ...this.folders]) {
-          if (!this.current(context)) return;
+          if (context.paused || !this.current(context)) return;
           await this.loadFolder(path, context);
         }
+        if (context.paused || !this.current(context)) return;
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-        if (!this.current(context)) return;
+        if (context.paused || !this.current(context)) return;
         const marks = {};
         let covered = dirtyAtListing, branch = null, gitError = false;
         if (top?.code === 0) {
           const branchResult = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd, on }).catch(() => null);
           branch = branchResult?.code === 0 ? branchResult.stdout.trim() : "detached HEAD";
           const root = top.stdout.trim();
-          const scan = await repoStatus(root, on, request, cx, () => this.current(context));
-          if (!this.current(context)) return;
+          const scan = await repoStatus(root, on, request, cx, () => !context.paused && this.current(context));
+          if (context.paused || !this.current(context)) return;
           if (!scan) { context.catchUp = true; return; }
           const { status, started, pollAt, watchAt } = scan;
           context.lastStatus = started;
@@ -261,11 +287,14 @@ export default class Files extends View {
         } else {
           context.watchAt = Date.now();
         }
-        if (!this.current(context)) return;
+        if (context.paused || !this.current(context)) return;
         if (context.dirtyAt <= covered) context.dirtyAt = 0;
         this.marks = marks; this.branch = branch; this.gitError = gitError; this.error = null;
       } catch (e) { if (this.current(context)) this.error = String(e); }
-      finally { if (this.context === context) this.loading = false; cx.notify(); }
+      finally {
+        if (this.context === context) this.loading = false;
+        if (!context.paused) cx.notify();
+      }
     });
   }
 
@@ -353,10 +382,9 @@ export default class Files extends View {
     });
   }
 
-  row(entry, path, depth, t, search = false) {
+  row(entry, path, depth, t, dark, search) {
       const open = this.folders.has(path), mark = this.marks[`${this.root}/${path}`];
       const label = search ? path : entry.name, ignored = this.ignored.has(path) && !mark;
-      const dark = settings().dark;
       const markColor = mark === "?" ? (dark ? t.ansi12 : t.ansi4)
         : mark === "A" ? (dark ? t.ansi10 : t.ansi2)
         : mark === "D" || mark === "U" ? (dark ? t.ansi9 : t.ansi1) : (dark ? t.ansi11 : t.ansi3);
@@ -403,21 +431,21 @@ export default class Files extends View {
     run("terminal.paste");
   }
 
-  rows(prefix, depth, out, t) {
+  rows(prefix, depth, out, t, dark) {
     if (out.length >= TOTAL || depth > 40) return out;
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path);
-      out.push(this.row(entry, path, depth, t));
-      if (entry.dir && open) this.rows(path, depth + 1, out, t);
+      out.push(this.row(entry, path, depth, t, dark, false));
+      if (entry.dir && open) this.rows(path, depth + 1, out, t, dark);
     }
     return out;
   }
 
   render(cx) {
-    if (key() !== this.context?.key) this.refresh(cx);
-    else this.refreshIfDue(cx);
-    const font = this.code ? settings() : null;
+    this.refreshIfDue(cx, true);
+    const font = settings();
+    const search = Boolean(this.query.trim());
     const t = theme(), isSvg = SVG.test(this.file ?? ""), markdown = /\.(md|markdown|mdown|mkd)$/i.test(this.file ?? "");
     const previewUnavailable = isSvg && this.imageUnavailable;
     const mode = isSvg ? (previewUnavailable ? "code" : this.svgMode) : this.previewMode;
@@ -441,7 +469,8 @@ export default class Files extends View {
               .tooltip(`${this.branch}${this.gitError ? " · status unavailable" : ""}`)
               .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none())
               .child(div().min_w(0).truncate().text_size(11).child(`${this.branch}${this.gitError ? " · status unavailable" : ""}`)))))
-          .child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(4).children(this.query.trim() ? this.searchResults.map(entry => this.row(entry, entry.path, 0, t, true)) : this.rows("", 0, [], t))
+          .child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(4)
+          .children(search ? this.searchResults.map(entry => this.row(entry, entry.path, 0, t, font.dark, true)) : this.rows("", 0, [], t, font.dark))
           .when(Boolean(this.error) || (this.query.trim() ? !this.searchResults.length : !this.entries.get("")?.length), el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.query.trim() ? (this.searching ? "Searching…" : "No matches") : this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
           .when(Boolean(this.query.trim()) && (this.searching || this.searchLimited || this.searchError), el => el.child(div().p(8).text_size(11).text_color(t.dim).child(this.searching ? "Searching…" : this.searchError || "Search limited; refine your query")))
           .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))

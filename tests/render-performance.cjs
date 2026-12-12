@@ -163,3 +163,26 @@ console.log('Index regression checks passed (1/100/1000 spaces, linear pane read
   assert(reads < spaces.length * 10, `worktree grouping read linked ${reads} times`);
 }
 console.log('Folder fallback, machine isolation, and linear worktree grouping checks passed.');
+
+{
+  const source = fs.readFileSync('mods/nook-pane/main.js', 'utf8')
+    .replace(/^import .*;\n/gm, '').replace('export default class ', 'class ');
+  const pane = { terminal: 't1', app: 'codex', status: 'working', title: 'project | Context 43% used | 365K used' };
+  let label = 'codex:112450:475000';
+  const usage = vm.runInNewContext(source + '\ncontextUsage', {
+    View: class {}, terminals: () => [{ address: 't1', labels: { 'nook.context': label } }],
+  });
+  assert.equal(usage(pane).text, 'Context 43%');
+  pane.status = 'idle';
+  assert.equal(usage(pane).text, 'Context 43%');
+  pane.title = 'Context 57% left';
+  label = 'codex:43000:100000';
+  assert.equal(usage(pane).text, 'Context 43% · 43,000 tokens');
+  pane.title = 'project';
+  pane.status = 'working';
+  assert.match(usage(pane).text, /^Last context 43%/);
+  pane.app = 'claude-code';
+  assert.equal(usage(pane), null);
+  label = 'claude-code:28842:1048576';
+  assert.equal(usage(pane).text, 'Context 3% · 28,842 tokens');
+}

@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, layout, theme, settings, window } from "herdr";
 
 // Files and Changes share scans in the Herdr VM; each copy owns its own tasks.
 // Keep repoStatus in sync across these mods because Herdr restricts imports to each mod directory.
@@ -45,6 +45,17 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
     return scan;
   }
   return null;
+}
+
+function panelShown(node) {
+  if (node?.id === "panel") {
+    const body = node.children?.find(child => child.id === "panel-body");
+    return !node.hidden && !body?.hidden && (!body?.active || body.active === "changes");
+  }
+  for (const child of node?.children ?? []) {
+    const shown = panelShown(child);
+    if (shown !== undefined) return shown;
+  }
 }
 
 function location() {
@@ -101,15 +112,28 @@ export default class Changes extends View {
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
-    this.refresh(cx);
+    this.refreshIfDue(cx, true);
     cx.timer.every(500, cx => this.refreshIfDue(cx));
   }
 
-  refreshIfDue(cx) {
-    const active = window()?.active !== false, context = this.context;
+  refreshIfDue(cx, rendering = false) {
+    const context = this.context;
+    if (panelShown(layout()) === false) {
+      if (context && !context.paused) {
+        context.paused = true;
+        context.watch?.pending?.cancel();
+        context.watch = null;
+      }
+      return;
+    }
+    if (!context || (rendering && context.key !== key())) return this.refresh(cx);
+    if (context.paused) {
+      context.paused = false;
+      context.catchUp = true;
+    }
+    const active = window()?.active !== false;
     const refocused = active && this.windowActive === false;
     this.windowActive = active;
-    if (!context) return;
     if (refocused && (context.dirtyAt || !context.watch)) context.catchUp = true;
     if (!active || this.loading || this.busy) return;
     const now = Date.now();
@@ -117,7 +141,7 @@ export default class Changes extends View {
   }
 
   watch(root, context, cx) {
-    if (context.on || context.watch?.root === root) return;
+    if (context.paused || context.on || context.watch?.root === root) return;
     context.watch?.pending?.cancel();
     const watch = { root };
     context.watch = watch;
@@ -143,7 +167,8 @@ export default class Changes extends View {
   }
 
   refresh(cx, force = false) {
-    const { cwd, on } = location(), next = key();
+    const target = location(), next = JSON.stringify(target);
+    const { cwd, on } = target;
     const visiting = next !== this.context?.key;
     if (visiting) {
       this.context?.watch?.pending?.cancel();
@@ -174,12 +199,12 @@ export default class Changes extends View {
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-        if (!this.current(context)) return;
+        if (context.paused || !this.current(context)) return;
         if (top.code !== 0) { this.root = null; this.files = []; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
         const root = top.stdout.trim(), git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
         this.watch(root, context, cx);
-        const scan = await repoStatus(root, on, request, cx, () => this.current(context));
-        if (!this.current(context)) return;
+        const scan = await repoStatus(root, on, request, cx, () => !context.paused && this.current(context));
+        if (context.paused || !this.current(context)) return;
         if (!scan) { context.catchUp = true; return; }
         const { status, started, pollAt, watchAt } = scan;
         context.lastStatus = started;
@@ -193,6 +218,7 @@ export default class Changes extends View {
         const entries = status.stdout.split("\0").filter(Boolean), shown = entries.slice(0, 1000);
         const tracked = shown.some(entry => !entry.startsWith("??"));
         const hasHead = tracked && (await git(["rev-parse", "--verify", "HEAD"])).code === 0;
+        if (context.paused || !this.current(context)) return;
         const stats = {};
         const results = !tracked ? [] : hasHead ? [await git(["diff", "HEAD", "--numstat", "-z", "--no-renames"])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]), await git(["diff", "--numstat", "-z", "--no-renames"])];
         for (const result of results) {
@@ -212,7 +238,7 @@ export default class Changes extends View {
           const stat = stats[path] ?? { add: 0, del: 0 };
           files.push({ path, status: s, fresh, ...stat });
         }
-        if (!this.current(context)) return;
+        if (context.paused || !this.current(context)) return;
         this.root = root; this.on = on; this.hasHead = hasHead; this.files = files; this.limited = entries.length > 1000; this.error = null;
         if (this.open && !files.some((f) => f.path === this.open)) { this.open = null; this.setLines([]); }
         // The first file's diff shows until you pick another.
@@ -225,7 +251,7 @@ export default class Changes extends View {
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
         if (this.context === context) this.loading = false;
-        cx.notify();
+        if (!context.paused) cx.notify();
       }
     });
   }
@@ -281,7 +307,7 @@ export default class Changes extends View {
         }
         if (this.current(context)) { this.message = ""; this.input.set_value(""); }
       } catch (e) { if (this.current(context)) this.note = `Commit failed: ${e}`; }
-      finally { this.busy = false; this.refresh(cx, true); cx.notify(); }
+      finally { this.busy = false; if (!context.paused) this.refresh(cx, true); cx.notify(); }
     });
     cx.notify();
   }
@@ -296,11 +322,19 @@ export default class Changes extends View {
       .child(div().flex_1().min_w(0).truncate().child(text));
   }
 
-  render(cx) {
-    if (key() !== this.context?.key) this.refresh(cx);
-    else this.refreshIfDue(cx);
-    const t = theme(), size = settings().font_size, add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
+  fileRow(f, t) {
     const deletionColor = t.ansi12, modificationColor = "#dfbd75";
+    const parts = f.path.split("/"), name = parts.pop();
+    return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer().when(this.open === f.path, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .child(div().w(14).text_size(11).text_color(f.status === "A" ? t.ansi2 : f.status === "D" ? deletionColor : f.status === "M" ? modificationColor : f.status === "U" ? t.ansi1 : t.blocked).child(f.status))
+      .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name)))
+      .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(deletionColor).child(`−${f.del}`)));
+  }
+
+  render(cx) {
+    this.refreshIfDue(cx, true);
+    const t = theme(), size = settings().font_size, add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
+    const deletionColor = t.ansi12;
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     return v_flex().id("changes").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.background + "66" /* nook-opacity:panel */).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => {
@@ -312,14 +346,12 @@ export default class Changes extends View {
         .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(deletionColor).child(`−${del}`)))
       // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
       .child(div().flex_1().min_h(44).max_h(this.files.length * 28 + 12).relative().border_b(1).border_color(t.border)
-        .child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).children(this.files.map((f) => {
-        const parts = f.path.split("/"), name = parts.pop();
-        return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer().when(this.open === f.path, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pick(f.path, cx))
-          .child(div().w(14).text_size(11).text_color(f.status === "A" ? t.ansi2 : f.status === "D" ? deletionColor : f.status === "M" ? modificationColor : f.status === "U" ? t.ansi1 : t.blocked).child(f.status))
-          .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name)))
-          .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(deletionColor).child(`−${f.del}`)));
-      })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
-        .child(Scrollbar.vertical("changes-list").absolute().inset_0()))
+        .child(div().size_full().p(6)
+          .when(this.files.length > 0, el => el.child(v_virtual_list("changes-list", this.files.length, 28,
+            i => this.files[i].path, range => this.files.slice(range.start, range.end).map(f => this.fileRow(f, t)))
+            .on_item_click((path, cx) => this.pick(path, cx)).size_full()))
+          .when(!this.files.length, el => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
+        .child(Scrollbar.vertical("changes-list").viewport_from_layout().absolute().inset_0()))
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
       .child(div().flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(size)
         .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()

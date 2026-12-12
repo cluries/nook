@@ -101,6 +101,8 @@ async function controller() {
   view.folded.clear();
   context.layout = () => ({ id: 'sidebar', size: { px: 100 } });
   await backgroundPoll();
+  context.layout = () => ({ id: "sidebar", hidden: true });
+  await backgroundPoll();
   context.layout = () => null;
   const beforeResume = redraws;
   tick++;

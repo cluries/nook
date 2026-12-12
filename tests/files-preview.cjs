@@ -43,7 +43,7 @@ function harness(options = {}) {
     return el;
   };
   const context = {
-    View: class {}, div: element, svg: element, image: path => { calls.images.push(path); return element(); },
+    View: class {}, layout: () => null, div: element, svg: element, image: path => { calls.images.push(path); return element(); },
     h_flex: element, v_flex: element, v_resizable: element, resizable_panel: element,
     Editor: { new: state => { calls.editors.push(state); return element(size => calls.editorSizes.push(size)); } },
     EditorState: { new: config => { calls.editorConfigs ??= []; calls.editorConfigs.push(config); return { release() {} }; } },

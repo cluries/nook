@@ -54,6 +54,36 @@ async function main() {
   pane.status = 'idle';
   assert(commandView.due(Date.now(), commandSpaces, [pane]).has(slow));
 
+  let cancelled = 0, commands = 0;
+  const live = [{ id: 'main', folder: '/main' }, { id: 'linked', folder: '/linked' }];
+  const repos = load('nook-spaces', {
+    spaces: () => live, window: () => ({ active: true }),
+    exec: async (_, args, { cwd }) => {
+      commands++;
+      return { code: 0, stdout: args.includes('status') ? '# branch.head main\n' : cwd + '\n/main/.git\n' };
+    },
+    watchFolder: () => {
+      let finish;
+      const pending = new Promise(resolve => { finish = resolve; });
+      pending.cancel = () => { cancelled++; finish([]); };
+      return pending;
+    },
+  });
+  repos.checkNew(cx);
+  await jobs.at(-1);
+  assert.equal(commands, 4);
+  assert.equal(repos.watching.size, 1);
+  live.shift();
+  repos.checkNew(cx);
+  assert.equal(cancelled, 0, 'worktree still needs the shared watch');
+  live.shift();
+  repos.checkNew(cx);
+  await Promise.all(jobs);
+  assert.equal(cancelled, 1);
+  assert.equal(repos.watching.size, 0);
+  assert.equal(Object.keys(repos.git).length, 0);
+  assert.equal(Object.keys(repos.checked).length, 0);
+
   let calls = 0, notifications = 0, reply;
   const machine = load('nook-spaces', { hc: () => {
     calls++;

@@ -33,7 +33,7 @@ test('shared Git scans and independent Changes visits', async () => {
   let now = 100, active = true, calls = 0;
   const clock = { now: () => now };
   const context = vm.createContext({
-    View: class {}, Date: clock, window: () => ({ active }),
+    View: class {}, layout: () => null, Date: clock, window: () => ({ active }),
     exec: async (command, args) => {
       assert.equal(command, 'git');
       assert(args.includes('status'));
@@ -66,7 +66,7 @@ test('shared Git scans and independent Changes visits', async () => {
   let finishOld, oldStarted;
   const waitingForOld = new Promise(resolve => { oldStarted = resolve; });
   const panelContext = vm.createContext({
-    View: class {}, Date: { now: () => ++now }, window: () => ({ active: true }),
+    View: class {}, layout: () => null, Date: { now: () => ++now }, window: () => ({ active: true }),
     spaces: () => [{ active: true, id: cwd, machine: 'remote', folder: cwd }],
     focused: () => null,
     InputState: { new: () => ({ on() {}, set_value() {} }) },
@@ -95,3 +95,32 @@ test('shared Git scans and independent Changes visits', async () => {
   await oldLoad;
   assert(panel.rows.some(row => row.text === 'new visit'), 'the obsolete preview cannot repaint the current panel');
 });
+
+for (const mod of ['files', 'changes']) {
+  test(mod + ' pauses when hidden and catches up once on return', () => {
+    const body = { id: 'panel-body', active: mod };
+    const panel = { id: 'panel', hidden: false, children: [body] };
+    const context = vm.createContext({
+      View: class {}, layout: () => ({ children: [panel] }), window: () => ({ active: true }),
+    });
+    const view = new (load(context, mod).ViewClass)();
+    let cancelled = 0, refreshed = 0;
+    view.context = { pollAt: 0, watch: { pending: { cancel() { cancelled++; } } } };
+    view.refresh = () => {
+      refreshed++;
+      view.context.catchUp = false;
+      view.context.pollAt = Infinity;
+    };
+    panel.hidden = true;
+    view.refreshIfDue();
+    panel.hidden = false;
+    body.active = mod === 'files' ? 'changes' : 'files';
+    view.refreshIfDue();
+    assert.equal(cancelled, 1);
+    assert.equal(refreshed, 0);
+    body.active = mod;
+    view.refreshIfDue();
+    view.refreshIfDue();
+    assert.equal(refreshed, 1);
+  });
+}

@@ -15,16 +15,27 @@ function formatTokens(tokens) {
 function contextUsage(p) {
   const app = p.app === "claude" ? "claude-code" : p.app;
   if (!p.terminal || !["codex", "claude-code", "antigravity"].includes(app)) return null;
+  // Codex updates the terminal title during a turn. Its separate "used"
+  // token counter is cumulative and cannot describe context occupancy.
+  const live = app === "codex" && /(?:^|\s[|·]\s)Context (100|[1-9]?\d)% (used|left)(?=\s[|·]\s|$)/i.exec(p.title ?? "");
+  let reported, reading;
+  if (live) {
+    reported = live[2].toLowerCase() === "left" ? 100 - Number(live[1]) : Number(live[1]);
+    reading = { text: `Context ${reported}%`, detail: "Context usage reported by Codex" };
+    if (p.status === "working") return reading;
+  }
   const terminal = terminals().find(terminal => terminal.address === p.terminal);
   const label = terminal?.labels?.["nook.context"];
   const match = typeof label === "string" && /^(codex|claude-code|antigravity):([0-9]+):([0-9]+)$/.exec(label);
-  if (!match || match[1] !== app) return null;
+  if (!match || match[1] !== app) return reading ?? null;
   const used = Number(match[2]);
   const size = Number(match[3]);
-  if (!Number.isSafeInteger(used) || !Number.isSafeInteger(size) || size < 1) return null;
+  if (!Number.isSafeInteger(used) || !Number.isSafeInteger(size) || size < 1) return reading ?? null;
   const percent = Math.min(100, Math.round(used / size * 100));
+  if (reading && reported !== percent) return reading;
+  const snapshot = app === "codex" && p.status === "working";
   return {
-    text: `Context ${percent}% · ${formatTokens(used)} tokens`,
+    text: `${snapshot ? "Last context" : "Context"} ${percent}% · ${formatTokens(used)} tokens`,
     detail: `${formatTokens(used)} / ${formatTokens(size)} context tokens`,
   };
 }
@@ -44,7 +55,8 @@ export default class Pane extends View {
   init() { this.hovered = false; }
 
   me() {
-    return panes().find((p) => p.pane === props()?.pane);
+    const id = props()?.pane;
+    return panes().find(p => p.pane === id);
   }
 
   button(t, id, icon, command, args) {

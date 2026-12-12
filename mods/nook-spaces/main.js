@@ -171,7 +171,7 @@ export default class Spaces extends View {
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its location key at the last look
-    this.watching = new Set(); // local repos' git folders
+    this.watching = new Map(); // local repos' git folders
     // Spaces made while this runs wait (at most a moment) for their git, so a
     // worktree appears under its repo instead of jumping there.
     this.shown = new Set(spaces().map((s) => s.id));
@@ -198,6 +198,13 @@ export default class Spaces extends View {
     cx.timer.every(250, (cx) => this.checkNew(cx));
   }
 
+  metricsVisible(key) {
+    const state = window();
+    if (!state?.active || state.visible === false || this.folded.has(key)) return false;
+    const sidebar = find(layout(), "sidebar");
+    return !sidebar?.hidden && (sidebar?.size?.px ?? Infinity) >= 160;
+  }
+
   refreshMetrics(cx) {
     if (this.metricsClosed) return;
     const targets = [null, ...machines().filter(m => m.name && m.layout === "ready").map(m => m.name)];
@@ -207,7 +214,7 @@ export default class Spaces extends View {
         this.metrics[key] = null;
         if (this.metricServices[key]) this.metricServices[key].linuxBaseline = null;
         this.temperatureHistory[key] = [];
-        cx.notify();
+        if (this.metricsVisible(key)) cx.notify();
       }
     }
     for (const on of targets) {
@@ -222,7 +229,6 @@ export default class Spaces extends View {
       this.metricsBusy.add(key);
       cx.spawn(async cx => {
         try {
-          const visible = window().active && !narrow() && !this.folded.has(key);
           // Keep history complete while hidden; only suppress metric redraws.
           const r = await exec("sh", ["-c", METRICS, "nook-metrics", service.token, String(service.port), "read"], { on, timeout: 5000 });
           if (this.metricsClosed) return;
@@ -231,7 +237,7 @@ export default class Spaces extends View {
             service.mac = true;
             if (!this.metrics[key]) {
               this.metrics[key] = { mac: true, starting: true };
-              if (visible) cx.notify();
+              if (this.metricsVisible(key)) cx.notify();
             }
             return;
           }
@@ -257,7 +263,7 @@ export default class Spaces extends View {
             : [];
           if (fresh || JSON.stringify(this.metrics[key]) !== JSON.stringify(metric)) {
             this.metrics[key] = metric;
-            if (window().active && !narrow() && !this.folded.has(key)) cx.notify();
+            if (this.metricsVisible(key)) cx.notify();
           }
         } catch {
           service.linuxBaseline = null;
@@ -268,7 +274,7 @@ export default class Spaces extends View {
           if (!this.metricsClosed && this.metrics[key] !== null) {
             this.temperatureHistory[key] = [];
             this.metrics[key] = null;
-            cx.notify();
+            if (this.metricsVisible(key)) cx.notify();
           }
         } finally { this.metricsBusy.delete(key); }
       });
@@ -323,9 +329,16 @@ export default class Spaces extends View {
     const at = {};
     const places = locations(sp, ps);
     for (const s of sp) at[s.id] = places.get(s.id).key;
-    const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
-    // A slow first query still has no cached result. Don't enqueue it again
-    // on every poll; subsequent invalidations below must still get a new pass.
+    const keys = new Set();
+    for (const place of places.values()) if (place.folder) keys.add(place.key);
+    for (const id of Object.keys(this.at)) {
+      if (!(id in at)) {
+        this.shown.delete(id);
+        delete this.born[id];
+      }
+    }
+    this.liveKeys = keys;
+    if (Object.values(this.at).some(key => !keys.has(key) && key in this.git)) this.pruneGit();
     const due = new Set([...keys].filter(k => !(k in this.git)
       && !this.pending.has(k) && !this.checking.has(k)));
     for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
@@ -344,7 +357,7 @@ export default class Spaces extends View {
       if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
       this.ready[m.name] = ready;
     }
-    if (window().active) {
+    if (window()?.active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
         if (asks && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
@@ -430,19 +443,24 @@ export default class Spaces extends View {
     if (this.refreshing) return;
     this.refreshing = true;
     cx.spawn(async (cx) => {
+      let changed = false;
       while (this.pending.size) {
         const keys = [...this.pending];
         this.pending.clear();
         this.checking = new Set(keys);
         for (const key of keys) {
-          try { await this.check(key, cx); }
+          try {
+            if (!this.liveKeys.has(key)) continue;
+            const previous = this.git[key], uncertain = this.unsure.has(key);
+            await this.check(key, cx);
+            if (uncertain !== this.unsure.has(key) || JSON.stringify(previous) !== JSON.stringify(this.git[key])) changed = true;
+          }
           finally { this.checking.delete(key); }
         }
       }
-      const used = new Set(Object.values(this.git).filter(Boolean).map((g) => JSON.parse(g.repo)).filter(([on]) => !on).map(([, repo]) => repo));
-      for (const repo of this.watching) if (!used.has(repo)) this.watching.delete(repo);
+      this.pruneGit();
       this.refreshing = false;
-      cx.notify();
+      if (changed) cx.notify();
     });
   }
 
@@ -462,12 +480,11 @@ export default class Spaces extends View {
         return;
       }
       // The repo's own .git folder names it; a worktree's top differs from it.
-      const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-      const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
-      const repo = common.stdout.trim();
+      const paths = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, on });
+      const [top, repo] = paths.stdout.split(/\r?\n/);
+      if (paths.code !== 0 || !top || !repo) { this.unsure.add(key); this.git[key] = null; return; }
       const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
-      if (top.code !== 0 || common.code !== 0) { this.unsure.add(key); this.git[key] = null; return; }
-      const info = { name, branch: null, ahead: 0, behind: 0, changes: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
+      const info = { name, branch: null, ahead: 0, behind: 0, changes: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
       for (const line of r.stdout.split("\n")) {
         if (line.startsWith("# branch.head ")) info.branch = line.slice(14);
         else if (line.startsWith("# branch.ab ")) {
@@ -486,17 +503,40 @@ export default class Spaces extends View {
     }
   }
 
+  pruneGit() {
+    const used = new Set();
+    for (const [key, info] of Object.entries(this.git)) {
+      if (!this.liveKeys.has(key)) {
+        delete this.git[key];
+        delete this.checked[key];
+        this.unsure.delete(key);
+        this.pending.delete(key);
+      } else if (info) {
+        used.add(info.repo);
+      }
+    }
+    for (const [repo, watch] of this.watching) {
+      if (used.has(watch.key)) continue;
+      this.watching.delete(repo);
+      watch.pending?.cancel();
+    }
+  }
+
   watch(repo, cx) {
     if (this.watching.has(repo)) return;
-    this.watching.add(repo);
+    const watch = { key: JSON.stringify([null, repo]) };
+    this.watching.set(repo, watch);
     cx.spawn(async (cx) => {
       try {
-        while (this.watching.has(repo)) {
-          await watchFolder(repo);
-          const mine = JSON.stringify([null, repo]);
-          if (this.watching.has(repo)) this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === mine), cx);
+        while (this.watching.get(repo) === watch) {
+          watch.pending = watchFolder(repo);
+          const paths = await watch.pending;
+          if (this.watching.get(repo) !== watch) return;
+          if (paths.length) this.refreshGit(Object.keys(this.git).filter(k => this.git[k]?.repo === watch.key), cx);
         }
-      } catch { this.watching.delete(repo); }
+      } catch {
+        if (this.watching.get(repo) === watch) this.watching.delete(repo);
+      }
     });
   }
 
