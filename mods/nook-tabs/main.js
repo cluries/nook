@@ -1,4 +1,4 @@
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, focused, run, openOverlay, nextCommand, theme, window, shared, layout, settings } from "herdr";
 
@@ -13,13 +13,13 @@ function find(node, id) {
 
 // Pick a stable pane in model order so switching focus between splits does not
 // rename the tab. Names here are display-only and never overwrite tab.rename.
-function tabPresentation(tab, pane) {
+function tabLabel(tab, pane) {
   const program = pane?.program;
-  if (tab.named) return { name: tab.name, program };
+  if (tab.named) return tab.name;
   const title = pane?.title?.trim();
   const folder = pane?.cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
   const name = (program?.agent && title) || (!program?.shell && program?.name) || folder || tab.name;
-  return { name, program };
+  return name;
 }
 
 export default class Tabs extends View {
@@ -83,7 +83,7 @@ export default class Tabs extends View {
       if (!previous || priority(pane) > priority(previous)) preferred.set(pane.tab, pane);
     }
     const item = (c, i) => {
-      const { name, program } = tabPresentation(c, preferred.get(c.id));
+      const name = tabLabel(c, preferred.get(c.id));
       return h_flex().id(`tab-${c.id}`).h(26).px(10).gap(7).rounded_t(7).items_center().flex_none().text_size(12.8)
         .bg(c.active ? t.selected : "#00000000").text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(c.active ? t.selected : t.hover))
@@ -94,7 +94,6 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))

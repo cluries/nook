@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 # Herdr writes these into a mod folder when it loads or checks it; they are not
@@ -63,6 +64,20 @@ def install_content(source, values, background=None):
     return source.read_bytes()
 
 
+def replace_file(source, target, content):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the old file intact until the new bytes and mode are ready.
+    output = tempfile.NamedTemporaryFile(dir=target.parent, prefix=".nook-", delete=False)
+    temporary = Path(output.name)
+    try:
+        with output:
+            output.write(content)
+        shutil.copymode(source, temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path(os.environ.get("HERDR_APP_HOME", "~/.config/herdr-app")).expanduser(), help="Herdr App home (default: HERDR_APP_HOME or ~/.config/herdr-app)")
@@ -102,19 +117,27 @@ def main():
                     parser.error(f"{source}: {error}")
 
     if wallpaper_file is not None:
-        target = home / image_path
-        if not any(path == target for _, path, _ in files):
-            if target.exists() and (not target.is_file() or target.read_bytes() != image_bytes):
-                parser.error(f"wallpaper destination already exists with different content: {target}")
-            files.append((wallpaper_file, target, image_bytes))
+        files.append((wallpaper_file, home / image_path, image_bytes))
+
+    directories = {target.parent for _, target, _ in files}
+    directories.update({parent for directory in directories for parent in directory.parents})
+    for directory in sorted(directories):
+        if (directory.exists() or directory.is_symlink()) and not directory.is_dir():
+            print(f"conflict  {directory}: not a directory", file=sys.stderr)
+            return 1
 
     changes = []
     conflicts = []
     for source, target, content in files:
         if target.is_symlink() or (target.exists() and not target.is_file()):
             conflicts.append((target, "not a regular file"))
-        elif target.exists() and content == target.read_bytes():
-            print(f"unchanged {target}")
+        elif target.exists():
+            if content == target.read_bytes():
+                print(f"unchanged {target}")
+            elif source == wallpaper_file:
+                conflicts.append((target, "wallpaper destination already exists with different content"))
+            else:
+                changes.append((source, target, content))
         else:
             changes.append((source, target, content))
     if conflicts:
@@ -124,11 +147,12 @@ def main():
     for source, target, content in changes:
         print(f"{'would install' if args.dry_run else 'install'} {target}")
         if not args.dry_run:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-            shutil.copymode(source, target)
+            replace_file(source, target, content)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except OSError as error:
+        sys.exit(f"install failed: {error}")
